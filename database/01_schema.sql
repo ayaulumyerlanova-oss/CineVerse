@@ -1,0 +1,17 @@
+CREATE TABLE users(id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL, email text UNIQUE NOT NULL, password_hash text NOT NULL, role text NOT NULL DEFAULT 'user' CHECK(role IN ('user','admin')), created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE sessions(token_hash text PRIMARY KEY, user_id bigint NOT NULL REFERENCES users ON DELETE CASCADE, expires_at timestamptz NOT NULL DEFAULT now()+interval '7 days');
+CREATE TABLE genres(id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text UNIQUE NOT NULL);
+CREATE TABLE movies(id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, title text NOT NULL, description text NOT NULL, release_year integer NOT NULL CHECK(release_year BETWEEN 1900 AND 2100), duration integer NOT NULL CHECK(duration>0), color text NOT NULL DEFAULT '#554577', created_at timestamptz NOT NULL DEFAULT now());
+CREATE TABLE movie_genres(movie_id integer REFERENCES movies ON DELETE CASCADE, genre_id integer REFERENCES genres ON DELETE CASCADE, PRIMARY KEY(movie_id,genre_id));
+CREATE TABLE actors(id integer GENERATED ALWAYS AS IDENTITY PRIMARY KEY, name text NOT NULL);
+CREATE TABLE movie_cast(movie_id integer REFERENCES movies ON DELETE CASCADE, actor_id integer REFERENCES actors ON DELETE CASCADE, character_name text NOT NULL, PRIMARY KEY(movie_id,actor_id));
+CREATE TABLE favorites(user_id bigint REFERENCES users ON DELETE CASCADE, movie_id integer REFERENCES movies ON DELETE CASCADE, created_at timestamptz DEFAULT now(), PRIMARY KEY(user_id,movie_id));
+CREATE TABLE reviews(user_id bigint REFERENCES users ON DELETE CASCADE, movie_id integer REFERENCES movies ON DELETE CASCADE, rating integer NOT NULL CHECK(rating BETWEEN 1 AND 5), comment text NOT NULL CHECK(length(comment)<=1000), created_at timestamptz DEFAULT now(), PRIMARY KEY(user_id,movie_id));
+CREATE TABLE watch_history(user_id bigint REFERENCES users ON DELETE CASCADE, movie_id integer REFERENCES movies ON DELETE CASCADE, position integer NOT NULL DEFAULT 0 CHECK(position>=0), watched_at timestamptz DEFAULT now(), PRIMARY KEY(user_id,movie_id));
+CREATE INDEX idx_movies_year ON movies(release_year);
+CREATE INDEX idx_reviews_movie ON reviews(movie_id);
+CREATE INDEX idx_history_movie ON watch_history(movie_id);
+CREATE VIEW movie_stats AS SELECT m.id,m.title,coalesce(round(avg(r.rating),1),0) AS rating,count(r.user_id) AS reviews FROM movies m LEFT JOIN reviews r ON r.movie_id=m.id GROUP BY m.id,m.title;
+CREATE FUNCTION movie_watchers(mid integer) RETURNS bigint LANGUAGE sql STABLE AS $$ SELECT count(*) FROM watch_history WHERE movie_id=mid $$;
+CREATE FUNCTION touch_watch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN NEW.watched_at=now(); RETURN NEW; END; $$;
+CREATE TRIGGER update_watch BEFORE UPDATE ON watch_history FOR EACH ROW EXECUTE FUNCTION touch_watch();
